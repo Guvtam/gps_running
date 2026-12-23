@@ -111,4 +111,21 @@ void main() {
     expect(find.text('Carrera en pausa'), findsWidgets);
     await cleanUp(tester, controller, gps);
   }, timeout: const Timeout(Duration(seconds: 30)));
+
+  testWidgets('finish and discard remain visible while active on a narrow phone', (tester) async {
+    tester.view.physicalSize = const Size(320, 640);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final (controller, gps) = await mountRunner(tester);
+    final finish = find.byKey(const ValueKey('finish_run'));
+    final discard = find.byKey(const ValueKey('discard_run'));
+    expect(tester.getRect(finish).bottom, lessThanOrEqualTo(640));
+    final before = tester.getRect(discard);
+    await tester.drag(find.byKey(const ValueKey('running_dashboard_scroll')), const Offset(0, -250));
+    await tester.pumpAndSettle();
+    expect(tester.getRect(discard), before);
+    expect(tester.takeException(), isNull);
+    await cleanUp(tester, controller, gps);
+  }, timeout: const Timeout(Duration(seconds: 30)));
 }
