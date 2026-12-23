@@ -8,6 +8,7 @@ import 'auto_pause_detector.dart';
 import 'gps_filter.dart';
 import 'kilometer_splits.dart';
 import 'training_record.dart';
+import 'training_goal.dart';
 import 'training_storage.dart';
 
 abstract class RunningLocation {
@@ -83,6 +84,17 @@ class RunningController extends ChangeNotifier {
   bool get autoPauseEnabled => _autoPauseEnabled;
   bool get autoPaused => _autoPaused;
   bool get tracking => running || autoPaused;
+  TrainingGoal? _goal;
+  TrainingGoal? get goal => _goal;
+  bool get goalReached => started && (_goal?.reached(
+    distanceMeters: distanceMeters, durationSeconds: seconds,
+  ) ?? false);
+
+  void setGoal(TrainingGoal? goal) {
+    if (!ready || busy || started || _disposed || (goal != null && !goal.isValid)) return;
+    _goal = goal;
+    _notify();
+  }
   final List<LatLng> _points = [];
   final List<int> _segmentStarts = [];
   final ValueNotifier<List<List<LatLng>>> route = ValueNotifier([]);
@@ -134,6 +146,7 @@ class RunningController extends ChangeNotifier {
     durationSeconds: seconds, distanceMeters: _distance,
     routePoints: List.of(_points), segmentStarts: List.of(_segmentStarts),
     kilometerTimes: _kilometerTimes == null ? null : List.of(_kilometerTimes!),
+    goal: _goal,
   );
 
   void _notify() { if (!_disposed) notifyListeners(); }
@@ -155,6 +168,7 @@ class RunningController extends ChangeNotifier {
         _startTime = active.startTime;
         _restoredSeconds = active.durationSeconds;
         _distance = active.distanceMeters;
+        _goal = active.goal;
         // Older checkpoints lack crossing times; preserve the run but do not invent splits.
         _kilometerTimes = active.kilometerTimes == null ? null : List.of(active.kilometerTimes!);
         _anchorElapsedSeconds = _elapsedSeconds;
@@ -449,6 +463,7 @@ class RunningController extends ChangeNotifier {
     _restoredSeconds = 0;
     _ticks = 0;
     _id = null;
+    _goal = null;
     _startTime = null;
     _distance = 0;
     _kilometerTimes = [];
