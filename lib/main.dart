@@ -170,6 +170,8 @@ class _RunningScreenState extends State<RunningScreen>
   @override
   Widget build(BuildContext context) {
     final current = _controller.current;
+    final splits = current.splits;
+    final lastSplit = splits == null || splits.isEmpty ? null : splits.last;
     final disabled = _controller.busy || !_controller.ready || _confirming;
 
     return Scaffold(
@@ -255,6 +257,14 @@ class _RunningScreenState extends State<RunningScreen>
                 ],
               ),
 
+              if (_controller.started && lastSplit != null) ...[
+                const SizedBox(height: 8),
+                Text(
+                  'KM ${lastSplit.number} · ${formatPaceSeconds(lastSplit.paceSecondsPerKm)} min/km',
+                  textAlign: TextAlign.center,
+                  key: const ValueKey('last_kilometer'),
+                ),
+              ],
               const SizedBox(height: 20),
 
               Text(
