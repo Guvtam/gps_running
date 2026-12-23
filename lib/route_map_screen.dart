@@ -116,10 +116,10 @@ class _RouteMapScreenState extends State<RouteMapScreen> {
         : const LatLng(-33.4489, -70.6693);
 
     return Scaffold(
-      backgroundColor: const RunningTheme.background,
+      backgroundColor: RunningTheme.background,
       appBar: AppBar(
         title: const Text('Mi recorrido'),
-        backgroundColor: const RunningTheme.background,
+        backgroundColor: RunningTheme.background,
       ),
       body: Stack(
         children: [
@@ -151,7 +151,7 @@ class _RouteMapScreenState extends State<RouteMapScreen> {
                     Polyline(
                       points: segment,
                       strokeWidth: 5.5,
-                      color: const RunningTheme.accent,
+                      color: RunningTheme.accent,
                     ),
                   ],
                 ),
@@ -198,7 +198,7 @@ class _RouteMapScreenState extends State<RouteMapScreen> {
               children: [
                 FloatingActionButton.small(
                   heroTag: 'gps_center',
-                  backgroundColor: const RunningTheme.elevatedSurface,
+                  backgroundColor: RunningTheme.elevatedSurface,
                   foregroundColor: Colors.white,
                   onPressed: _locating ? null : _centerOnGps,
                   tooltip: 'Centrar en mi ubicación',
@@ -214,7 +214,7 @@ class _RouteMapScreenState extends State<RouteMapScreen> {
                   const SizedBox(height: 10),
                   FloatingActionButton.small(
                     heroTag: 'fit_route',
-                    backgroundColor: const RunningTheme.elevatedSurface,
+                    backgroundColor: RunningTheme.elevatedSurface,
                     foregroundColor: Colors.white,
                     onPressed: () { _follow = true; _fitRoute(); },
                     tooltip: 'Mostrar recorrido completo',
@@ -230,7 +230,7 @@ class _RouteMapScreenState extends State<RouteMapScreen> {
               right: 80,
               bottom: 28,
               child: Card(
-                color: const RunningTheme.elevatedSurface,
+                color: RunningTheme.elevatedSurface,
                 child: Padding(
                   padding: const EdgeInsets.all(12),
                   child: Text(
