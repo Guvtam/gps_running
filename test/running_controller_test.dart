@@ -264,4 +264,89 @@ void main() {
     expect(saved.splits!.length, 1);
     expect(saved.splits!.single.seconds, controller.lastSavedTraining!.splits!.single.seconds);
   });
+
+  Future<(RunningController, FakeLocation, DateTime)> autoPauseFixture() async {
+    final now = DateTime.now();
+    final start = now.subtract(const Duration(seconds: 12));
+    final gps = FakeLocation()..next = fix(start, speedAccuracy: 0.2);
+    final controller = RunningController(location: gps);
+    addTearDown(() async {
+      controller.dispose();
+      await gps.updates.close();
+    });
+    await controller.initialize();
+    expect(controller.autoPauseEnabled, isFalse);
+    await controller.setAutoPauseEnabled(true);
+    expect(await TrainingStorage.getAutoPauseEnabled(), isTrue);
+    await controller.startPause();
+    for (var second = 2; second <= 12; second += 2) {
+      gps.updates.add(fix(start.add(Duration(seconds: second)), speedAccuracy: 0.2));
+    }
+    await flush();
+    expect(controller.autoPaused, isTrue);
+    expect(controller.running, isFalse);
+    expect(controller.tracking, isTrue);
+    return (controller, gps, now);
+  }
+
+  test('automatic pause retains stream and resumes with a separate segment', () async {
+    final (controller, gps, now) = await autoPauseFixture();
+    final pausedTime = controller.seconds;
+    expect((await TrainingStorage.getActiveTraining())!.durationSeconds, pausedTime);
+    gps.updates.add(fix(now.add(const Duration(seconds: 2)), latitude: -32.9999,
+      speed: 3, speedAccuracy: 0.2));
+    await flush();
+    expect(controller.running, isTrue);
+    expect(controller.autoPaused, isFalse);
+    expect(controller.distanceMeters, 0);
+    expect(controller.route.value.length, 2);
+    gps.updates.add(fix(now.add(const Duration(seconds: 4)), latitude: -32.9998,
+      speed: 3, speedAccuracy: 0.2));
+    await flush();
+    expect(controller.distanceMeters, greaterThan(10));
+    expect(await controller.finish(), isTrue);
+  });
+
+  test('manual pause overrides auto pause and cannot resume from movement', () async {
+    final (controller, gps, now) = await autoPauseFixture();
+    await controller.startPause();
+    expect(controller.tracking, isFalse);
+    gps.updates.add(fix(now.add(const Duration(seconds: 2)), latitude: -32.9999,
+      speed: 3, speedAccuracy: 0.2));
+    await flush();
+    expect(controller.running, isFalse);
+    expect(controller.autoPaused, isFalse);
+    expect(controller.started, isTrue);
+    expect(await controller.finish(), isTrue);
+  });
+
+  test('GPS error during auto pause requires manual resume', () async {
+    final (controller, gps, _) = await autoPauseFixture();
+    gps.updates.addError(Exception('Sin GPS'));
+    await flush();
+    expect(controller.autoPaused, isFalse);
+    expect(controller.tracking, isFalse);
+    expect(controller.started, isTrue);
+    expect(controller.status, contains('Reanuda cuando vuelva la señal'));
+  });
+
+  test('auto pause preference persists and defaults to off', () async {
+    final firstGps = FakeLocation();
+    final first = RunningController(location: firstGps);
+    await first.initialize();
+    expect(first.autoPauseEnabled, isFalse);
+    await first.setAutoPauseEnabled(true);
+    first.dispose();
+    await firstGps.updates.close();
+    final secondGps = FakeLocation();
+    final second = RunningController(location: secondGps);
+    addTearDown(() async {
+      second.dispose();
+      await secondGps.updates.close();
+    });
+    await second.initialize();
+    expect(second.autoPauseEnabled, isTrue);
+    await second.setAutoPauseEnabled(false);
+    expect(await TrainingStorage.getAutoPauseEnabled(), isFalse);
+  });
 }
