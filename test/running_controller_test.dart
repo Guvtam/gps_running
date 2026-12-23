@@ -5,6 +5,7 @@ import 'package:geolocator/geolocator.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:gps_running/running_controller.dart';
 import 'package:gps_running/training_storage.dart';
+import 'package:gps_running/training_record.dart';
 
 import 'gps_filter_test.dart' show fix;
 
@@ -237,5 +238,30 @@ void main() {
     expect(controller.route.value.single.length, 1);
     expect(await controller.finish(), isTrue);
     expect(await TrainingStorage.getActiveTraining(), isNull);
+  });
+
+  test('resumed timed checkpoint tracks a kilometer and persists its split', () async {
+    await TrainingStorage.saveActiveTraining(TrainingRecord(
+      id: 'resumed', startTime: DateTime.now(), durationSeconds: 300,
+      distanceMeters: 990, routePoints: const [], kilometerTimes: const [],
+    ));
+    final now = DateTime.now();
+    final gps = FakeLocation()..next = fix(now);
+    final controller = RunningController(location: gps);
+    addTearDown(() async {
+      controller.dispose();
+      await gps.updates.close();
+    });
+    await controller.initialize();
+    await controller.startPause();
+    gps.updates.add(fix(now.add(const Duration(seconds: 2)), latitude: -32.9999));
+    await flush();
+    expect(controller.distanceMeters, greaterThan(1000));
+    expect(controller.current.splits!.single.seconds, greaterThanOrEqualTo(300));
+    await controller.startPause();
+    expect(await controller.finish(), isTrue);
+    final saved = (await TrainingStorage.getTrainings()).single;
+    expect(saved.splits!.length, 1);
+    expect(saved.splits!.single.seconds, controller.lastSavedTraining!.splits!.single.seconds);
   });
 }
