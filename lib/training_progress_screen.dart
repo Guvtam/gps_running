@@ -29,7 +29,7 @@ class _TrainingProgressScreenState extends State<TrainingProgressScreen> {
 
   Future<void> _refresh() async {
     final next = _load();
-    setState(() => _future = next);
+    setState(() { _future = next; });
     try {
       await next;
     } catch (_) {
