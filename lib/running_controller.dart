@@ -5,6 +5,7 @@ import 'package:geolocator/geolocator.dart';
 import 'package:latlong2/latlong.dart';
 
 import 'gps_filter.dart';
+import 'kilometer_splits.dart';
 import 'training_record.dart';
 import 'training_storage.dart';
 
@@ -88,6 +89,8 @@ class RunningController extends ChangeNotifier {
   DateTime? _startTime;
   String? _id;
   double _distance = 0;
+  List<int>? _kilometerTimes = [];
+  double _anchorElapsedSeconds = 0;
   bool _disposed = false;
   bool _checkpointPending = false;
   bool ready = false;
@@ -114,12 +117,14 @@ class RunningController extends ChangeNotifier {
 
   bool get running => _watch.isRunning;
   bool get started => _id != null;
-  int get seconds => _restoredSeconds + _watch.elapsed.inSeconds;
+  double get _elapsedSeconds => _restoredSeconds + _watch.elapsedMicroseconds / 1000000;
+  int get seconds => _elapsedSeconds.floor();
   double get distanceMeters => _distance;
   TrainingRecord get current => TrainingRecord(
     id: _id ?? '', startTime: _startTime ?? DateTime.now(),
     durationSeconds: seconds, distanceMeters: _distance,
     routePoints: List.of(_points), segmentStarts: List.of(_segmentStarts),
+    kilometerTimes: _kilometerTimes == null ? null : List.of(_kilometerTimes!),
   );
 
   void _notify() { if (!_disposed) notifyListeners(); }
@@ -136,6 +141,9 @@ class RunningController extends ChangeNotifier {
         _startTime = active.startTime;
         _restoredSeconds = active.durationSeconds;
         _distance = active.distanceMeters;
+        // Older checkpoints lack crossing times; preserve the run but do not invent splits.
+        _kilometerTimes = active.kilometerTimes == null ? null : List.of(active.kilometerTimes!);
+        _anchorElapsedSeconds = _elapsedSeconds;
         _points.addAll(active.routePoints);
         _segmentStarts.addAll(active.segmentStarts);
         _publishRoute();
@@ -224,6 +232,18 @@ class RunningController extends ChangeNotifier {
   void _append(Position p, double metres) {
     if (metres == 0) _segmentStarts.add(_points.length);
     _points.add(LatLng(p.latitude, p.longitude));
+    final elapsed = _elapsedSeconds;
+    if (metres > 0) {
+      _kilometerTimes?.addAll(kilometerCrossings(
+        previousMeters: _distance,
+        totalMeters: _distance + metres,
+        previousSeconds: _anchorElapsedSeconds,
+        elapsedSeconds: elapsed,
+      ));
+    }
+    // A zero-distance point starts a new segment after a pause or signal gap.
+    // Never interpolate across that gap or across time spent paused.
+    _anchorElapsedSeconds = elapsed;
     _distance += metres;
     status = 'GPS conectado · precisión ${p.accuracy.toStringAsFixed(1)} m';
   }
@@ -355,6 +375,8 @@ class RunningController extends ChangeNotifier {
     _id = null;
     _startTime = null;
     _distance = 0;
+    _kilometerTimes = [];
+    _anchorElapsedSeconds = 0;
     _points.clear();
     _segmentStarts.clear();
     _filter.reset();
