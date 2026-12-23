@@ -2,10 +2,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:gps_running/gps_filter.dart';
 
-Position fix(DateTime time, {double latitude = -33, double accuracy = 5}) => Position(
+Position fix(DateTime time, {double latitude = -33, double accuracy = 5, double speed = 0, double speedAccuracy = 0}) => Position(
   latitude: latitude, longitude: -71, timestamp: time, accuracy: accuracy,
   altitude: 0, altitudeAccuracy: 0, heading: 0, headingAccuracy: 0,
-  speed: 0, speedAccuracy: 0,
+  speed: speed, speedAccuracy: speedAccuracy,
 );
 
 void main() {
