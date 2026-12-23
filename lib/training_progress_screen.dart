@@ -200,7 +200,7 @@ class _TrainingProgressScreenState extends State<TrainingProgressScreen> {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(icon, color: const RunningTheme.accent),
+          Icon(icon, color: RunningTheme.accent),
           const SizedBox(width: 14),
           Expanded(
             child: Column(
