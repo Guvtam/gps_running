@@ -48,7 +48,9 @@ class TrainingGoal {
     if (!valid) return null;
     final value = double.tryParse(normalized);
     if (value == null || !value.isFinite ||
-        value > (kind == GoalKind.distance ? 200 : 1440)) return null;
+        value > (kind == GoalKind.distance ? 200 : 1440)) {
+      return null;
+    }
     final goal = TrainingGoal(
       kind, (value * (kind == GoalKind.distance ? 1000 : 60)).round(),
     );
