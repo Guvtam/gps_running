@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 
 import 'running_controller.dart';
 import 'training_history_screen.dart';
+import 'training_progress_screen.dart';
 import 'training_detail_screen.dart';
 import 'route_map_screen.dart';
 import 'formatters.dart';
@@ -175,6 +176,15 @@ class _RunningScreenState extends State<RunningScreen>
       appBar: AppBar(
         title: const Text('GPS Running'),
         centerTitle: true,
+        actions: [
+          IconButton(
+            tooltip: 'Mi progreso',
+            onPressed: () => Navigator.push(context, MaterialPageRoute(
+              builder: (_) => const TrainingProgressScreen(),
+            )),
+            icon: const Icon(Icons.insights),
+          ),
+        ],
       ),
       body: SafeArea(
         child: SingleChildScrollView(
