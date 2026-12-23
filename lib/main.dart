@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'running_controller.dart';
 import 'training_history_screen.dart';
 import 'training_progress_screen.dart';
+import 'training_goal_widgets.dart';
 import 'training_detail_screen.dart';
 import 'route_map_screen.dart';
 import 'formatters.dart';
@@ -54,6 +55,7 @@ class _RunningScreenState extends State<RunningScreen>
     with WidgetsBindingObserver {
   late final RunningController _controller;
   bool _confirming = false;
+  String? _announcedGoalId;
 
   @override
   void initState() {
@@ -64,7 +66,29 @@ class _RunningScreenState extends State<RunningScreen>
     unawaited(_controller.initialize());
   }
 
-  void _refresh() { if (mounted) setState(() {}); }
+  void _refresh() {
+    if (!mounted) return;
+    setState(() {});
+    if (!_controller.goalReached) return;
+    final id = _controller.current.id;
+    if (_announcedGoalId == id) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _announcedGoalId == id || !_controller.goalReached ||
+          _controller.current.id != id || ModalRoute.of(context)?.isCurrent != true) return;
+      _announcedGoalId = id;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('¡Objetivo alcanzado! Puedes seguir entrenando.')),
+      );
+    });
+  }
+
+  Future<void> _configureGoal() async {
+    final selection = await showDialog<GoalSelection>(
+      context: context, builder: (_) => TrainingGoalDialog(initial: _controller.goal),
+    );
+    if (!mounted || selection == null) return;
+    _controller.setGoal(selection.goal);
+  }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
@@ -260,6 +284,21 @@ class _RunningScreenState extends State<RunningScreen>
                 ],
               ),
 
+              if (current.goal != null) ...[
+                const SizedBox(height: 8),
+                GoalProgressCard(
+                  goal: current.goal!,
+                  distanceMeters: current.distanceMeters,
+                  durationSeconds: current.durationSeconds,
+                ),
+              ],
+              if (!_controller.started)
+                OutlinedButton.icon(
+                  key: const ValueKey('configure_goal'),
+                  onPressed: disabled ? null : _configureGoal,
+                  icon: const Icon(Icons.flag_outlined),
+                  label: Text(current.goal == null ? 'Configurar objetivo' : 'Cambiar objetivo'),
+                ),
               if (_controller.started && lastSplit != null) ...[
                 const SizedBox(height: 8),
                 Text(
