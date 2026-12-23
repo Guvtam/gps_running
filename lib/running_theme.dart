@@ -1,5 +1,3 @@
-import 'dart:ui' show FontFeature;
-
 import 'package:flutter/material.dart';
 
 /// GPS Running's own visual identity: graphite, mint and high-contrast type.
