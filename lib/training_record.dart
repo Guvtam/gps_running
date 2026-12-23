@@ -2,6 +2,7 @@
 import 'package:latlong2/latlong.dart';
 
 import 'kilometer_splits.dart';
+import 'training_goal.dart';
 
 class TrainingRecord {
   final String id;
@@ -12,6 +13,7 @@ class TrainingRecord {
   final List<int> segmentStarts;
   /// Cumulative active seconds at each completed kilometer, or null for legacy records.
   final List<int>? kilometerTimes;
+  final TrainingGoal? goal;
 
   const TrainingRecord({
     required this.id,
@@ -21,6 +23,7 @@ class TrainingRecord {
     required this.routePoints,
     this.segmentStarts = const [0],
     this.kilometerTimes,
+    this.goal,
   });
 
   /// Legacy records contain one continuous segment.
@@ -53,6 +56,7 @@ class TrainingRecord {
       'distanceMeters': distanceMeters,
       'segmentStarts': segmentStarts,
       if (kilometerTimes != null) 'kilometerTimes': kilometerTimes,
+      if (goal != null) 'goal': goal!.toJson(),
       'routePoints': routePoints.map((point) {
         return {
           'latitude': point.latitude,
@@ -69,6 +73,7 @@ class TrainingRecord {
     final distance = (json['distanceMeters'] as num).toDouble();
 
     return TrainingRecord(
+      goal: TrainingGoal.fromJson(json['goal']),
       kilometerTimes: validatedCrossings(json['kilometerTimes'], distance, duration),
       id: json['id'] as String,
       segmentStarts: (json['segmentStarts'] as List<dynamic>? ?? [0])
