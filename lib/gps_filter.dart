@@ -2,11 +2,21 @@ import 'dart:math' as math;
 
 import 'package:geolocator/geolocator.dart';
 
-/// Filters fixes without adding stationary jitter to the accumulated distance.
+/// Filters GPS fixes while keeping signal quality separate from movement.
 class GpsFilter {
-  Position? _anchor;
+  static const maxSignalGap = Duration(seconds: 30);
+  static const double maxRunningSpeed = 8.0;
 
-  void reset() => _anchor = null;
+  Position? _anchor;
+  Position? _lastReliableFix;
+
+  /// Updates even when a reliable fix shows no measurable movement.
+  DateTime? get lastReliableTimestamp => _lastReliableFix?.timestamp;
+
+  void reset() {
+    _anchor = null;
+    _lastReliableFix = null;
+  }
 
   static bool usable(Position p, DateTime now) {
     final age = now.difference(p.timestamp);
@@ -17,27 +27,48 @@ class GpsFilter {
         age <= const Duration(seconds: 15);
   }
 
-  /// Null: reject. Zero: first point of a new segment. Otherwise: metres.
+  double _distance(Position a, Position b) => Geolocator.distanceBetween(
+    a.latitude, a.longitude, b.latitude, b.longitude,
+  );
+
+  /// Null: no movement to record or rejected fix.
+  /// Zero: first point or a new segment after signal loss.
+  /// Positive: distance to accumulate.
   double? accept(Position p, DateTime now) {
     if (!usable(p, now)) return null;
-    final previous = _anchor;
-    if (previous == null) {
+    final last = _lastReliableFix;
+    final anchor = _anchor;
+    if (last == null || anchor == null) {
+      _lastReliableFix = p;
       _anchor = p;
       return 0;
     }
-    final seconds = p.timestamp.difference(previous.timestamp).inMilliseconds / 1000;
-    if (seconds <= 0) return null;
-    if (seconds > 30) {
+
+    final interval = p.timestamp.difference(last.timestamp);
+    if (interval <= Duration.zero) return null;
+    if (interval > maxSignalGap) {
+      // Never connect or count the missing portion of a route.
+      _lastReliableFix = p;
       _anchor = p;
-      return 0; // A signal gap must not create a straight-line shortcut.
+      return 0;
     }
-    final metres = Geolocator.distanceBetween(
-      previous.latitude, previous.longitude, p.latitude, p.longitude,
+
+    final seconds = interval.inMicroseconds / 1000000;
+    final step = _distance(last, p);
+    final metres = _distance(anchor, p);
+    if (!step.isFinite || !metres.isFinite) return null;
+
+    // Check against the most recent reliable fix, not an old stationary
+    // anchor whose elapsed time would permit an unrealistic jump.
+    if (step / seconds > maxRunningSpeed) return null;
+
+    _lastReliableFix = p;
+    final minimum = math.max(
+      5.0, math.max(anchor.accuracy, p.accuracy) * 0.6,
     );
-    if (metres / seconds > 8) return null;
-    final minimum = math.max(5.0, math.max(previous.accuracy, p.accuracy) * 0.6);
     if (metres < minimum) return null;
-    // Keep the accepted anchor for slow walking: small real steps accumulate.
+
+    // Accumulate slow walking relative to the last recorded route point.
     _anchor = p;
     return metres;
   }

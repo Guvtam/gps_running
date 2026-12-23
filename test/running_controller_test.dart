@@ -177,4 +177,65 @@ void main() {
     await gps.updates.close();
   });
 
+
+  test('GPS silence pauses the session and preserves the recoverable run', () async {
+    final gps = FakeLocation();
+    final controller = RunningController(
+      location: gps, gpsSilenceTimeout: const Duration(milliseconds: 50),
+    );
+    addTearDown(() async {
+      controller.dispose();
+      await gps.updates.close();
+    });
+    await controller.initialize();
+    final paused = Completer<void>();
+    controller.addListener(() {
+      if (!paused.isCompleted && controller.status.contains('Sin posiciones GPS fiables')) {
+        paused.complete();
+      }
+    });
+    await controller.startPause();
+    expect(controller.running, isTrue);
+    final id = controller.current.id;
+    await paused.future.timeout(const Duration(seconds: 5));
+    expect(controller.running, isFalse);
+    expect(controller.started, isTrue);
+    final backup = await TrainingStorage.getActiveTraining();
+    expect(backup!.id, id);
+    expect(backup.distanceMeters, 0);
+
+    await controller.startPause();
+    expect(controller.running, isTrue);
+    expect(controller.route.value.length, 2);
+    expect(controller.distanceMeters, 0);
+    await controller.startPause();
+    expect(controller.running, isFalse);
+  });
+
+  test('inaccurate fixes do not keep a silent GPS session running', () async {
+    final gps = FakeLocation();
+    final controller = RunningController(
+      location: gps, gpsSilenceTimeout: const Duration(milliseconds: 80),
+    );
+    addTearDown(() async {
+      controller.dispose();
+      await gps.updates.close();
+    });
+    await controller.initialize();
+    final paused = Completer<void>();
+    controller.addListener(() {
+      if (!paused.isCompleted && controller.status.contains('Sin posiciones GPS fiables')) {
+        paused.complete();
+      }
+    });
+    await controller.startPause();
+    gps.updates.add(fix(DateTime.now(), accuracy: 40));
+    await flush();
+    await paused.future.timeout(const Duration(seconds: 5));
+    expect(controller.running, isFalse);
+    expect(controller.distanceMeters, 0);
+    expect(controller.route.value.single.length, 1);
+    expect(await controller.finish(), isTrue);
+    expect(await TrainingStorage.getActiveTraining(), isNull);
+  });
 }
