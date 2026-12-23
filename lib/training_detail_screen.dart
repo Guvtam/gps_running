@@ -112,7 +112,7 @@ class TrainingDetailScreen extends StatelessWidget {
   );
   Widget _detail(String label, String value, IconData icon) => Card(
     child: Padding(padding: const EdgeInsets.all(16), child: Row(children: [
-      Icon(icon, color: const RunningTheme.accent), const SizedBox(width: 16),
+      Icon(icon, color: RunningTheme.accent), const SizedBox(width: 16),
       Expanded(child: Text(label)), Flexible(child: Text(value, textAlign: TextAlign.end,
         style: const TextStyle(fontWeight: FontWeight.bold))),
     ])),
