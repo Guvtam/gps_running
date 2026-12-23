@@ -74,7 +74,9 @@ class _RunningScreenState extends State<RunningScreen>
     if (_announcedGoalId == id) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || _announcedGoalId == id || !_controller.goalReached ||
-          _controller.current.id != id || ModalRoute.of(context)?.isCurrent != true) return;
+          _controller.current.id != id || ModalRoute.of(context)?.isCurrent != true) {
+        return;
+      }
       _announcedGoalId = id;
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('¡Objetivo alcanzado! Puedes seguir entrenando.')),
