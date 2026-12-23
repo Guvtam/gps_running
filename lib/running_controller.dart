@@ -67,11 +67,10 @@ enum RunningOperation { recovering, checkingGps, starting, pausing, saving, disc
 class RunningController extends ChangeNotifier {
   RunningController({
     RunningLocation? location,
-    Duration gpsSilenceTimeout = GpsFilter.maxSignalGap,
-  }) : _location = location ?? PhoneRunningLocation(),
-       _gpsSilenceTimeout = gpsSilenceTimeout;
+    this.gpsSilenceTimeout = GpsFilter.maxSignalGap,
+  }) : _location = location ?? PhoneRunningLocation();
 
-  final Duration _gpsSilenceTimeout;
+  final Duration gpsSilenceTimeout;
 
   final RunningLocation _location;
   final Stopwatch _watch = Stopwatch();
@@ -191,10 +190,10 @@ class RunningController extends ChangeNotifier {
   void _armSignalTimeout() {
     _signalTimer?.cancel();
     final generation = _generation;
-    _signalTimer = Timer(_gpsSilenceTimeout, () {
+    _signalTimer = Timer(gpsSilenceTimeout, () {
       if (!running || _disposed || generation != _generation) return;
       _gpsInterrupted('Sin posiciones GPS fiables durante '
-          '${_gpsSilenceTimeout.inSeconds} segundos', generation);
+          '${gpsSilenceTimeout.inSeconds} segundos', generation);
     });
   }
 
