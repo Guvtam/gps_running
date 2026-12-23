@@ -100,9 +100,11 @@ class _RunningScreenState extends State<RunningScreen>
               Text(discard
                   ? 'Esta carrera no se guardará. Tus entrenamientos anteriores se conservarán.'
                   : 'Se detendrá el registro y se guardará el entrenamiento en tu historial.'),
-              if (_controller.running) ...[
+              if (_controller.tracking) ...[
                 const SizedBox(height: 12),
-                const Text('El registro continúa hasta que confirmes.'),
+                Text(_controller.autoPaused
+                    ? 'La detección de movimiento continúa hasta que confirmes.'
+                    : 'El registro continúa hasta que confirmes.'),
               ],
             ],
           ),
@@ -207,7 +209,8 @@ class _RunningScreenState extends State<RunningScreen>
                 child: Chip(
                   avatar: Icon(
                     _controller.running ? Icons.fiber_manual_record : Icons.pause_circle_outline,
-                    color: _controller.running ? const Color(0xFF26A884) : Colors.white60,
+                    color: _controller.autoPaused ? Colors.orange :
+                        (_controller.tracking ? const Color(0xFF26A884) : Colors.white60),
                     size: 18,
                   ),
                   label: Text(_controller.sessionLabel),
@@ -288,7 +291,7 @@ class _RunningScreenState extends State<RunningScreen>
 
               OutlinedButton.icon(
                 onPressed:
-                    (disabled || _controller.running) ? null : _controller.checkGps,
+                    (disabled || _controller.tracking) ? null : _controller.checkGps,
                 icon: const Icon(Icons.gps_fixed),
                 label: const Text('Comprobar GPS'),
               ),
@@ -314,12 +317,12 @@ class _RunningScreenState extends State<RunningScreen>
                 onPressed:
                     disabled ? null : _controller.startPause,
                 icon: Icon(
-                  _controller.running
+                  _controller.tracking
                       ? Icons.pause
                       : Icons.play_arrow,
                 ),
                 label: Text(
-                  _controller.running
+                  _controller.tracking
                       ? 'Pausar carrera'
                       : (_controller.started
                           ? 'Reanudar carrera'
@@ -345,6 +348,17 @@ class _RunningScreenState extends State<RunningScreen>
                 ),
               ],
 
+              if (!_controller.started) ...[
+                const SizedBox(height: 14),
+                SwitchListTile(
+                  key: const ValueKey('auto_pause_switch'),
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Pausa automática'),
+                  subtitle: const Text('Detiene el tiempo al detectar reposo con GPS fiable.'),
+                  value: _controller.autoPauseEnabled,
+                  onChanged: disabled ? null : _controller.setAutoPauseEnabled,
+                ),
+              ],
               const SizedBox(height: 14),
 
               const Text(
