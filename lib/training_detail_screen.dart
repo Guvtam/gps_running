@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'training_record.dart';
 import 'route_map_screen.dart';
 import 'formatters.dart';
+import 'training_goal_widgets.dart';
 
 class TrainingDetailScreen extends StatelessWidget {
   final TrainingRecord training;
@@ -26,6 +27,15 @@ class TrainingDetailScreen extends StatelessWidget {
           MaterialPageRoute(builder: (_) => RouteMapScreen(routePoints: training.routePoints, routeSegments: training.routeSegments))),
         icon: const Icon(Icons.map_outlined), label: const Text('Ver mapa del recorrido'),
       ),
+      if (training.goal != null) ...[
+        const SizedBox(height: 16),
+        GoalProgressCard(
+          goal: training.goal!,
+          distanceMeters: training.distanceMeters,
+          durationSeconds: training.durationSeconds,
+          finished: true,
+        ),
+      ],
       const SizedBox(height: 24),
       _splits(context),
     ]),
