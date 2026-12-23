@@ -45,7 +45,8 @@ class PhoneRunningLocation implements RunningLocation {
     if (defaultTargetPlatform == TargetPlatform.android && !kIsWeb) {
       settings = AndroidSettings(
         accuracy: LocationAccuracy.best,
-        distanceFilter: 3,
+        // Receive stationary fixes too: silence must mean missing data, not rest.
+        distanceFilter: 0,
         intervalDuration: const Duration(seconds: 2),
         foregroundNotificationConfig: const ForegroundNotificationConfig(
           notificationTitle: 'GPS Running · carrera activa',
@@ -55,7 +56,7 @@ class PhoneRunningLocation implements RunningLocation {
         ),
       );
     } else {
-      settings = const LocationSettings(accuracy: LocationAccuracy.best, distanceFilter: 3);
+      settings = const LocationSettings(accuracy: LocationAccuracy.best, distanceFilter: 0);
     }
     return Geolocator.getPositionStream(locationSettings: settings);
   }
@@ -64,8 +65,12 @@ class PhoneRunningLocation implements RunningLocation {
 enum RunningOperation { recovering, checkingGps, starting, pausing, saving, discarding }
 
 class RunningController extends ChangeNotifier {
-  RunningController({RunningLocation? location})
-      : _location = location ?? PhoneRunningLocation();
+  RunningController({
+    RunningLocation? location,
+    this.gpsSilenceTimeout = GpsFilter.maxSignalGap,
+  }) : _location = location ?? PhoneRunningLocation();
+
+  final Duration gpsSilenceTimeout;
 
   final RunningLocation _location;
   final Stopwatch _watch = Stopwatch();
@@ -75,6 +80,7 @@ class RunningController extends ChangeNotifier {
   final ValueNotifier<List<List<LatLng>>> route = ValueNotifier([]);
   StreamSubscription<Position>? _subscription;
   Timer? _timer;
+  Timer? _signalTimer;
   Future<void> _stopping = Future<void>.value();
   int _restoredSeconds = 0;
   int _ticks = 0;
@@ -181,14 +187,32 @@ class RunningController extends ChangeNotifier {
     } finally { _operation = null; _notify(); }
   }
 
+  void _armSignalTimeout() {
+    _signalTimer?.cancel();
+    final generation = _generation;
+    _signalTimer = Timer(gpsSilenceTimeout, () {
+      if (!running || _disposed || generation != _generation) return;
+      _gpsInterrupted('Sin posiciones GPS fiables durante '
+          '${gpsSilenceTimeout.inSeconds} segundos', generation);
+    });
+  }
+
   void _accept(Position p) {
     if (!running || _disposed) return;
+    final previous = _filter.lastReliableTimestamp;
     final metres = _filter.accept(p, DateTime.now());
+    if (_filter.lastReliableTimestamp == previous) {
+      status = 'Señal GPS débil · esperando una posición fiable';
+      _notify();
+      return;
+    }
+
+    // Stationary but reliable fixes keep the session alive without
+    // adding metres or introducing artificial breaks in the route.
+    _armSignalTimeout();
     if (metres == null) {
-      if (!GpsFilter.usable(p, DateTime.now())) {
-        status = 'Señal GPS débil · esperando una posición precisa';
-        _notify();
-      }
+      status = 'GPS conectado · precisión ${p.accuracy.toStringAsFixed(1)} m';
+      _notify();
       return;
     }
     _append(p, metres);
@@ -206,6 +230,8 @@ class RunningController extends ChangeNotifier {
 
   Future<void> _stop() async {
     _watch.stop();
+    _signalTimer?.cancel();
+    _signalTimer = null;
     _generation++;
     final subscription = _subscription;
     _subscription = null;
@@ -219,8 +245,22 @@ class RunningController extends ChangeNotifier {
     // Stop immediately, including when another button operation is awaiting I/O.
     unawaited(_stop().catchError((Object _) {}));
     status = 'Seguimiento en pausa: $error. Reanuda cuando vuelva la señal';
+    // Queue a final snapshot immediately, even if a periodic checkpoint
+    // is pending. TrainingStorage serializes writes, so a later finish
+    // or discard cannot be overwritten by this interrupted session.
+    if (started) {
+      final interruptedGeneration = _generation;
+      unawaited(TrainingStorage.saveActiveTraining(current).then<void>(
+        (_) {},
+        onError: (Object error, StackTrace stack) {
+          if (!_disposed && interruptedGeneration == _generation) {
+            storageError = 'No se pudo respaldar la carrera: $error';
+            _notify();
+          }
+        },
+      ));
+    }
     _notify();
-    unawaited(checkpoint());
   }
 
   Future<void> startPause() async {
@@ -238,6 +278,10 @@ class RunningController extends ChangeNotifier {
         if (_disposed) return;
         final p = await _location.prepare();
         if (_disposed) return;
+        _filter.reset();
+        if (_filter.accept(p, DateTime.now()) == null) {
+          throw Exception('Posición inicial GPS no válida');
+        }
         final generation = ++_generation;
         _subscription = _location.positions().listen(
           (position) { if (generation == _generation) _accept(position); },
@@ -246,13 +290,12 @@ class RunningController extends ChangeNotifier {
         );
         _startTime ??= DateTime.now();
         _id ??= _startTime!.microsecondsSinceEpoch.toString();
-        _filter.reset();
-        _filter.accept(p, DateTime.now());
         _append(p, 0);
         // Persist before the clock starts; failure leaves the session paused.
         await TrainingStorage.saveActiveTraining(current);
         if (_disposed || generation != _generation) return;
         _watch.start();
+        _armSignalTimeout();
         _publishRoute();
       }
       storageError = null;
@@ -324,6 +367,7 @@ class RunningController extends ChangeNotifier {
     _generation++;
     _watch.stop();
     _timer?.cancel();
+    _signalTimer?.cancel();
     unawaited(_subscription?.cancel());
     route.dispose();
     super.dispose();
