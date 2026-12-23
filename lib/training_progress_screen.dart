@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'formatters.dart';
+import 'running_theme.dart';
 import 'training_progress.dart';
 import 'training_record.dart';
 import 'training_storage.dart';
@@ -124,7 +125,8 @@ class _TrainingProgressScreenState extends State<TrainingProgressScreen> {
             const Text('Esta semana'),
             Text('${current.distanceKm.toStringAsFixed(2)} km',
               key: const ValueKey('progress_current_distance'),
-              style: const TextStyle(fontSize: 34, fontWeight: FontWeight.bold)),
+              style: const TextStyle(fontSize: 38, fontWeight: FontWeight.bold,
+                fontFeatures: RunningTheme.metricNumbers, color: RunningTheme.accent)),
             const SizedBox(height: 8),
             Text('${current.count} entrenamientos · ${formatDuration(current.durationSeconds)}'),
             Text('Ritmo global: ${formatPaceSeconds(current.paceSecondsPerKm)} min/km'),
@@ -172,7 +174,7 @@ class _TrainingProgressScreenState extends State<TrainingProgressScreen> {
                       child: LinearProgressIndicator(
                         value: peak == 0 ? 0 : week.summary.distanceMeters / peak,
                         minHeight: 10,
-                        color: week == progress.currentWeek ? colors.primary : colors.secondary,
+                        color: week == progress.currentWeek ? colors.primary : colors.primary.withValues(alpha: 0.45),
                         backgroundColor: colors.surfaceContainerHighest,
                         semanticsLabel: 'Proporción respecto de la semana de mayor distancia',
                       ),
@@ -198,7 +200,7 @@ class _TrainingProgressScreenState extends State<TrainingProgressScreen> {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(icon, color: const Color(0xFF26A884)),
+          Icon(icon, color: const RunningTheme.accent),
           const SizedBox(width: 14),
           Expanded(
             child: Column(
@@ -206,7 +208,8 @@ class _TrainingProgressScreenState extends State<TrainingProgressScreen> {
               children: [
                 Text(title),
                 Text(record == null ? 'Sin registro' : value(record),
-                  style: const TextStyle(fontSize: 23, fontWeight: FontWeight.bold)),
+                  style: const TextStyle(fontSize: 23, fontWeight: FontWeight.bold,
+                    fontFeatures: RunningTheme.metricNumbers)),
                 if (record != null)
                   Text(formatDate(record.startTime.toLocal())),
                 if (minimum != null)
