@@ -8,6 +8,20 @@ import 'training_record.dart';
 class TrainingStorage {
   static const String _storageKey = 'gps_running_trainings';
 
+  static const String _autoPauseKey = 'gps_running_auto_pause';
+
+  static Future<bool> getAutoPauseEnabled() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getBool(_autoPauseKey) ?? false;
+  }
+
+  static Future<void> setAutoPauseEnabled(bool enabled) async {
+    final prefs = await SharedPreferences.getInstance();
+    if (!await prefs.setBool(_autoPauseKey, enabled)) {
+      throw StateError('No se pudo guardar la preferencia de pausa automática');
+    }
+  }
+
   static const String _activeKey = 'gps_running_active_training';
   static Future<void> _writes = Future<void>.value();
 

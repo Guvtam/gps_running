@@ -5,6 +5,8 @@ import 'package:geolocator/geolocator.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:gps_running/running_controller.dart';
 import 'package:gps_running/training_storage.dart';
+import 'package:gps_running/training_record.dart';
+import 'package:gps_running/training_goal.dart';
 
 import 'gps_filter_test.dart' show fix;
 
@@ -237,5 +239,161 @@ void main() {
     expect(controller.route.value.single.length, 1);
     expect(await controller.finish(), isTrue);
     expect(await TrainingStorage.getActiveTraining(), isNull);
+  });
+
+  test('resumed timed checkpoint tracks a kilometer and persists its split', () async {
+    await TrainingStorage.saveActiveTraining(TrainingRecord(
+      id: 'resumed', startTime: DateTime.now(), durationSeconds: 300,
+      distanceMeters: 990, routePoints: const [], kilometerTimes: const [],
+    ));
+    final now = DateTime.now();
+    final gps = FakeLocation()..next = fix(now);
+    final controller = RunningController(location: gps);
+    addTearDown(() async {
+      controller.dispose();
+      await gps.updates.close();
+    });
+    await controller.initialize();
+    await controller.startPause();
+    gps.updates.add(fix(now.add(const Duration(seconds: 2)), latitude: -32.9999));
+    await flush();
+    expect(controller.distanceMeters, greaterThan(1000));
+    expect(controller.current.splits!.single.seconds, greaterThanOrEqualTo(300));
+    await controller.startPause();
+    expect(await controller.finish(), isTrue);
+    final saved = (await TrainingStorage.getTrainings()).single;
+    expect(saved.splits!.length, 1);
+    expect(saved.splits!.single.seconds, controller.lastSavedTraining!.splits!.single.seconds);
+  });
+
+  Future<(RunningController, FakeLocation, DateTime)> autoPauseFixture() async {
+    final now = DateTime.now();
+    final start = now.subtract(const Duration(seconds: 12));
+    final gps = FakeLocation()..next = fix(start, speedAccuracy: 0.2);
+    final controller = RunningController(location: gps);
+    addTearDown(() async {
+      controller.dispose();
+      await gps.updates.close();
+    });
+    await controller.initialize();
+    expect(controller.autoPauseEnabled, isFalse);
+    await controller.setAutoPauseEnabled(true);
+    expect(await TrainingStorage.getAutoPauseEnabled(), isTrue);
+    await controller.startPause();
+    for (var second = 2; second <= 12; second += 2) {
+      gps.updates.add(fix(start.add(Duration(seconds: second)), speedAccuracy: 0.2));
+    }
+    await flush();
+    expect(controller.autoPaused, isTrue);
+    expect(controller.running, isFalse);
+    expect(controller.tracking, isTrue);
+    return (controller, gps, now);
+  }
+
+  test('automatic pause retains stream and resumes with a separate segment', () async {
+    final (controller, gps, now) = await autoPauseFixture();
+    final pausedTime = controller.seconds;
+    expect((await TrainingStorage.getActiveTraining())!.durationSeconds, pausedTime);
+    gps.updates.add(fix(now.add(const Duration(seconds: 2)), latitude: -32.9999,
+      speed: 3, speedAccuracy: 0.2));
+    await flush();
+    expect(controller.running, isTrue);
+    expect(controller.autoPaused, isFalse);
+    expect(controller.distanceMeters, 0);
+    expect(controller.route.value.length, 2);
+    gps.updates.add(fix(now.add(const Duration(seconds: 4)), latitude: -32.9998,
+      speed: 3, speedAccuracy: 0.2));
+    await flush();
+    expect(controller.distanceMeters, greaterThan(10));
+    expect(await controller.finish(), isTrue);
+  });
+
+  test('manual pause overrides auto pause and cannot resume from movement', () async {
+    final (controller, gps, now) = await autoPauseFixture();
+    await controller.startPause();
+    expect(controller.tracking, isFalse);
+    gps.updates.add(fix(now.add(const Duration(seconds: 2)), latitude: -32.9999,
+      speed: 3, speedAccuracy: 0.2));
+    await flush();
+    expect(controller.running, isFalse);
+    expect(controller.autoPaused, isFalse);
+    expect(controller.started, isTrue);
+    expect(await controller.finish(), isTrue);
+  });
+
+  test('GPS error during auto pause requires manual resume', () async {
+    final (controller, gps, _) = await autoPauseFixture();
+    gps.updates.addError(Exception('Sin GPS'));
+    await flush();
+    expect(controller.autoPaused, isFalse);
+    expect(controller.tracking, isFalse);
+    expect(controller.started, isTrue);
+    expect(controller.status, contains('Reanuda cuando vuelva la señal'));
+  });
+
+  test('auto pause preference persists and defaults to off', () async {
+    final firstGps = FakeLocation();
+    final first = RunningController(location: firstGps);
+    await first.initialize();
+    expect(first.autoPauseEnabled, isFalse);
+    await first.setAutoPauseEnabled(true);
+    first.dispose();
+    await firstGps.updates.close();
+    final secondGps = FakeLocation();
+    final second = RunningController(location: secondGps);
+    addTearDown(() async {
+      second.dispose();
+      await secondGps.updates.close();
+    });
+    await second.initialize();
+    expect(second.autoPauseEnabled, isTrue);
+    await second.setAutoPauseEnabled(false);
+    expect(await TrainingStorage.getAutoPauseEnabled(), isFalse);
+  });
+
+  test('goal persists with checkpoint, cannot change during a run and clears on finish', () async {
+    final gps = FakeLocation();
+    final controller = RunningController(location: gps);
+    addTearDown(() async {
+      controller.dispose();
+      await gps.updates.close();
+    });
+    await controller.initialize();
+    controller.setGoal(const TrainingGoal(GoalKind.distance, 5000));
+    await controller.startPause();
+    expect((await TrainingStorage.getActiveTraining())!.goal?.target, 5000);
+    controller.setGoal(const TrainingGoal(GoalKind.time, 1800));
+    expect(controller.goal?.target, 5000);
+    expect(await controller.finish(), isTrue);
+    expect(controller.goal, isNull);
+    expect((await TrainingStorage.getTrainings()).single.goal?.target, 5000);
+  });
+
+  test('restored goal is reached without automatically stopping the run', () async {
+    await TrainingStorage.saveActiveTraining(TrainingRecord(
+      id: 'goal-restored', startTime: DateTime.now(), durationSeconds: 60,
+      distanceMeters: 95, routePoints: const [],
+      goal: const TrainingGoal(GoalKind.distance, 100),
+    ));
+    final now = DateTime.now();
+    final gps = FakeLocation()..next = fix(now);
+    final controller = RunningController(location: gps);
+    addTearDown(() async {
+      controller.dispose();
+      await gps.updates.close();
+    });
+    await controller.initialize();
+    expect(controller.goal?.target, 100);
+    expect(controller.goalReached, isFalse);
+    await controller.startPause();
+    gps.updates.add(fix(now.add(const Duration(seconds: 2)), latitude: -32.9999));
+    await flush();
+    expect(controller.goalReached, isTrue);
+    expect(controller.running, isTrue);
+    await controller.startPause();
+    expect(controller.goalReached, isTrue);
+    expect(await controller.discard(), isTrue);
+    expect(controller.goal, isNull);
+    expect(await TrainingStorage.getTrainings(), isEmpty);
   });
 }

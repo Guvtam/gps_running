@@ -4,6 +4,8 @@ import 'package:flutter_map/flutter_map.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:latlong2/latlong.dart';
 
+import 'running_theme.dart';
+
 class RouteMapScreen extends StatefulWidget {
   final List<LatLng> routePoints;
   final List<List<LatLng>>? routeSegments;
@@ -114,10 +116,10 @@ class _RouteMapScreenState extends State<RouteMapScreen> {
         : const LatLng(-33.4489, -70.6693);
 
     return Scaffold(
-      backgroundColor: const Color(0xFF101820),
+      backgroundColor: RunningTheme.background,
       appBar: AppBar(
         title: const Text('Mi recorrido'),
-        backgroundColor: const Color(0xFF101820),
+        backgroundColor: RunningTheme.background,
       ),
       body: Stack(
         children: [
@@ -148,8 +150,8 @@ class _RouteMapScreenState extends State<RouteMapScreen> {
                     for (final segment in _segments.where((s) => s.length >= 2))
                     Polyline(
                       points: segment,
-                      strokeWidth: 5,
-                      color: const Color(0xFF26A884),
+                      strokeWidth: 5.5,
+                      color: RunningTheme.accent,
                     ),
                   ],
                 ),
@@ -162,7 +164,7 @@ class _RouteMapScreenState extends State<RouteMapScreen> {
                       height: 44,
                       child: const Icon(
                         Icons.play_circle_fill,
-                        color: Color(0xFF26A884),
+                        color: RunningTheme.accent,
                         size: 36,
                         shadows: [Shadow(color: Colors.black, blurRadius: 5)],
                       ),
@@ -196,7 +198,7 @@ class _RouteMapScreenState extends State<RouteMapScreen> {
               children: [
                 FloatingActionButton.small(
                   heroTag: 'gps_center',
-                  backgroundColor: const Color(0xFF22313B),
+                  backgroundColor: RunningTheme.elevatedSurface,
                   foregroundColor: Colors.white,
                   onPressed: _locating ? null : _centerOnGps,
                   tooltip: 'Centrar en mi ubicación',
@@ -212,7 +214,7 @@ class _RouteMapScreenState extends State<RouteMapScreen> {
                   const SizedBox(height: 10),
                   FloatingActionButton.small(
                     heroTag: 'fit_route',
-                    backgroundColor: const Color(0xFF22313B),
+                    backgroundColor: RunningTheme.elevatedSurface,
                     foregroundColor: Colors.white,
                     onPressed: () { _follow = true; _fitRoute(); },
                     tooltip: 'Mostrar recorrido completo',
@@ -228,7 +230,7 @@ class _RouteMapScreenState extends State<RouteMapScreen> {
               right: 80,
               bottom: 28,
               child: Card(
-                color: const Color(0xFF22313B),
+                color: RunningTheme.elevatedSurface,
                 child: Padding(
                   padding: const EdgeInsets.all(12),
                   child: Text(

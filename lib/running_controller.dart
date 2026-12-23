@@ -4,8 +4,11 @@ import 'package:flutter/foundation.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:latlong2/latlong.dart';
 
+import 'auto_pause_detector.dart';
 import 'gps_filter.dart';
+import 'kilometer_splits.dart';
 import 'training_record.dart';
+import 'training_goal.dart';
 import 'training_storage.dart';
 
 abstract class RunningLocation {
@@ -62,7 +65,7 @@ class PhoneRunningLocation implements RunningLocation {
   }
 }
 
-enum RunningOperation { recovering, checkingGps, starting, pausing, saving, discarding }
+enum RunningOperation { recovering, checkingGps, starting, pausing, saving, discarding, settings }
 
 class RunningController extends ChangeNotifier {
   RunningController({
@@ -75,6 +78,23 @@ class RunningController extends ChangeNotifier {
   final RunningLocation _location;
   final Stopwatch _watch = Stopwatch();
   final GpsFilter _filter = GpsFilter();
+  final AutoPauseDetector _autoPauseDetector = AutoPauseDetector();
+  bool _autoPauseEnabled = false;
+  bool _autoPaused = false;
+  bool get autoPauseEnabled => _autoPauseEnabled;
+  bool get autoPaused => _autoPaused;
+  bool get tracking => running || autoPaused;
+  TrainingGoal? _goal;
+  TrainingGoal? get goal => _goal;
+  bool get goalReached => started && (_goal?.reached(
+    distanceMeters: distanceMeters, durationSeconds: seconds,
+  ) ?? false);
+
+  void setGoal(TrainingGoal? goal) {
+    if (!ready || busy || started || _disposed || (goal != null && !goal.isValid)) return;
+    _goal = goal;
+    _notify();
+  }
   final List<LatLng> _points = [];
   final List<int> _segmentStarts = [];
   final ValueNotifier<List<List<LatLng>>> route = ValueNotifier([]);
@@ -88,6 +108,8 @@ class RunningController extends ChangeNotifier {
   DateTime? _startTime;
   String? _id;
   double _distance = 0;
+  List<int>? _kilometerTimes = [];
+  double _anchorElapsedSeconds = 0;
   bool _disposed = false;
   bool _checkpointPending = false;
   bool ready = false;
@@ -102,10 +124,12 @@ class RunningController extends ChangeNotifier {
     RunningOperation.pausing => 'Pausando carrera…',
     RunningOperation.saving => 'Guardando entrenamiento…',
     RunningOperation.discarding => 'Descartando carrera…',
+    RunningOperation.settings => 'Guardando preferencia…',
     null => '',
   };
   String get sessionLabel {
     if (!ready) return 'Recuperación pendiente';
+    if (autoPaused) return 'Pausa automática';
     if (running) return 'Grabando recorrido';
     return started ? 'Carrera en pausa' : 'Lista para comenzar';
   }
@@ -114,12 +138,15 @@ class RunningController extends ChangeNotifier {
 
   bool get running => _watch.isRunning;
   bool get started => _id != null;
-  int get seconds => _restoredSeconds + _watch.elapsed.inSeconds;
+  double get _elapsedSeconds => _restoredSeconds + _watch.elapsedMicroseconds / 1000000;
+  int get seconds => _elapsedSeconds.floor();
   double get distanceMeters => _distance;
   TrainingRecord get current => TrainingRecord(
     id: _id ?? '', startTime: _startTime ?? DateTime.now(),
     durationSeconds: seconds, distanceMeters: _distance,
     routePoints: List.of(_points), segmentStarts: List.of(_segmentStarts),
+    kilometerTimes: _kilometerTimes == null ? null : List.of(_kilometerTimes!),
+    goal: _goal,
   );
 
   void _notify() { if (!_disposed) notifyListeners(); }
@@ -130,12 +157,21 @@ class RunningController extends ChangeNotifier {
     _notify();
     try {
       final active = await TrainingStorage.getActiveTraining();
+      try {
+        _autoPauseEnabled = await TrainingStorage.getAutoPauseEnabled();
+      } catch (_) {
+        _autoPauseEnabled = false;
+      }
       if (_disposed) return;
       if (active != null) {
         _id = active.id;
         _startTime = active.startTime;
         _restoredSeconds = active.durationSeconds;
         _distance = active.distanceMeters;
+        _goal = active.goal;
+        // Older checkpoints lack crossing times; preserve the run but do not invent splits.
+        _kilometerTimes = active.kilometerTimes == null ? null : List.of(active.kilometerTimes!);
+        _anchorElapsedSeconds = _elapsedSeconds;
         _points.addAll(active.routePoints);
         _segmentStarts.addAll(active.segmentStarts);
         _publishRoute();
@@ -175,8 +211,25 @@ class RunningController extends ChangeNotifier {
     }
   }
 
+  Future<void> setAutoPauseEnabled(bool enabled) async {
+    // Only change the policy before a run, never mid-session.
+    if (!ready || busy || started || _disposed || enabled == autoPauseEnabled) return;
+    _operation = RunningOperation.settings;
+    _notify();
+    try {
+      await TrainingStorage.setAutoPauseEnabled(enabled);
+      _autoPauseEnabled = enabled;
+      storageError = null;
+    } catch (error) {
+      storageError = 'No se pudo guardar la preferencia: $error';
+    } finally {
+      _operation = null;
+      _notify();
+    }
+  }
+
   Future<void> checkGps() async {
-    if (busy || running || _disposed) return;
+    if (busy || tracking || _disposed) return;
     _operation = RunningOperation.checkingGps;
     _notify();
     try {
@@ -191,17 +244,18 @@ class RunningController extends ChangeNotifier {
     _signalTimer?.cancel();
     final generation = _generation;
     _signalTimer = Timer(gpsSilenceTimeout, () {
-      if (!running || _disposed || generation != _generation) return;
+      if (!tracking || _disposed || generation != _generation) return;
       _gpsInterrupted('Sin posiciones GPS fiables durante '
           '${gpsSilenceTimeout.inSeconds} segundos', generation);
     });
   }
 
   void _accept(Position p) {
-    if (!running || _disposed) return;
+    if (!tracking || _disposed) return;
     final previous = _filter.lastReliableTimestamp;
     final metres = _filter.accept(p, DateTime.now());
     if (_filter.lastReliableTimestamp == previous) {
+      _autoPauseDetector.reset();
       status = 'Señal GPS débil · esperando una posición fiable';
       _notify();
       return;
@@ -210,6 +264,43 @@ class RunningController extends ChangeNotifier {
     // Stationary but reliable fixes keep the session alive without
     // adding metres or introducing artificial breaks in the route.
     _armSignalTimeout();
+    if (metres == 0) {
+      _autoPauseDetector.reset();
+      if (autoPaused) {
+        _gpsInterrupted('Se perdió continuidad de la señal GPS', _generation);
+        return;
+      }
+    }
+
+    if (autoPauseEnabled && metres != 0) {
+      final decision = _autoPauseDetector.observe(
+        timestamp: p.timestamp, accuracy: p.accuracy,
+        speed: p.speed, speedAccuracy: p.speedAccuracy,
+        acceptedMeters: metres, paused: autoPaused,
+      );
+      if (decision == AutoPauseDecision.pause) {
+        _watch.stop();
+        _autoPaused = true;
+        status = 'Pausa automática · esperando movimiento';
+        _queueTransitionCheckpoint();
+        _notify();
+        return;
+      }
+      if (autoPaused) {
+        if (decision == AutoPauseDecision.resume) {
+          _autoPaused = false;
+          // Do not count unconfirmed motion or draw a straight line across the pause.
+          _append(p, 0);
+          _watch.start();
+          _publishRoute();
+          _queueTransitionCheckpoint();
+        } else {
+          status = 'Pausa automática · esperando movimiento';
+        }
+        _notify();
+        return;
+      }
+    }
     if (metres == null) {
       status = 'GPS conectado · precisión ${p.accuracy.toStringAsFixed(1)} m';
       _notify();
@@ -224,12 +315,26 @@ class RunningController extends ChangeNotifier {
   void _append(Position p, double metres) {
     if (metres == 0) _segmentStarts.add(_points.length);
     _points.add(LatLng(p.latitude, p.longitude));
+    final elapsed = _elapsedSeconds;
+    if (metres > 0) {
+      _kilometerTimes?.addAll(kilometerCrossings(
+        previousMeters: _distance,
+        totalMeters: _distance + metres,
+        previousSeconds: _anchorElapsedSeconds,
+        elapsedSeconds: elapsed,
+      ));
+    }
+    // A zero-distance point starts a new segment after a pause or signal gap.
+    // Never interpolate across that gap or across time spent paused.
+    _anchorElapsedSeconds = elapsed;
     _distance += metres;
     status = 'GPS conectado · precisión ${p.accuracy.toStringAsFixed(1)} m';
   }
 
   Future<void> _stop() async {
     _watch.stop();
+    _autoPaused = false;
+    _autoPauseDetector.reset();
     _signalTimer?.cancel();
     _signalTimer = null;
     _generation++;
@@ -248,7 +353,12 @@ class RunningController extends ChangeNotifier {
     // Queue a final snapshot immediately, even if a periodic checkpoint
     // is pending. TrainingStorage serializes writes, so a later finish
     // or discard cannot be overwritten by this interrupted session.
-    if (started) {
+    _queueTransitionCheckpoint();
+    _notify();
+  }
+
+  void _queueTransitionCheckpoint() {
+    if (started && !_disposed) {
       final interruptedGeneration = _generation;
       unawaited(TrainingStorage.saveActiveTraining(current).then<void>(
         (_) {},
@@ -260,15 +370,14 @@ class RunningController extends ChangeNotifier {
         },
       ));
     }
-    _notify();
   }
 
   Future<void> startPause() async {
     if (busy || !ready || _disposed) return;
-    _operation = running ? RunningOperation.pausing : RunningOperation.starting;
+    _operation = tracking ? RunningOperation.pausing : RunningOperation.starting;
     _notify();
     try {
-      if (running) {
+      if (tracking) {
         await _stop();
         status = 'Carrera en pausa';
         await TrainingStorage.saveActiveTraining(current);
@@ -279,6 +388,7 @@ class RunningController extends ChangeNotifier {
         final p = await _location.prepare();
         if (_disposed) return;
         _filter.reset();
+        _autoPauseDetector.reset();
         if (_filter.accept(p, DateTime.now()) == null) {
           throw Exception('Posición inicial GPS no válida');
         }
@@ -353,11 +463,16 @@ class RunningController extends ChangeNotifier {
     _restoredSeconds = 0;
     _ticks = 0;
     _id = null;
+    _goal = null;
     _startTime = null;
     _distance = 0;
+    _kilometerTimes = [];
+    _anchorElapsedSeconds = 0;
     _points.clear();
     _segmentStarts.clear();
     _filter.reset();
+    _autoPaused = false;
+    _autoPauseDetector.reset();
     _publishRoute();
   }
 
