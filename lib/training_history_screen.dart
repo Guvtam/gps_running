@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'formatters.dart';
+import 'running_theme.dart';
 import 'route_map_screen.dart';
 import 'training_detail_screen.dart';
 import 'training_history.dart';
@@ -198,7 +199,7 @@ class _TrainingHistoryScreenState extends State<TrainingHistoryScreen> {
         padding: const EdgeInsets.all(18),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text(_period == HistoryPeriod.all ? 'RESUMEN GENERAL' : 'RESUMEN DEL PERÍODO',
-            style: const TextStyle(color: Color(0xFF26A884), fontWeight: FontWeight.bold)),
+            style: const TextStyle(color: RunningTheme.accent, fontWeight: FontWeight.bold)),
           const SizedBox(height: 16),
           Row(children: [
             Expanded(child: _metric('DISTANCIA', '${summary.distanceKm.toStringAsFixed(2)} km', 'history_distance')),
@@ -216,12 +217,12 @@ class _TrainingHistoryScreenState extends State<TrainingHistoryScreen> {
           ]),
           const SizedBox(height: 10),
           const Text('Ritmo en min/km · Semana de lunes a domingo',
-            style: TextStyle(fontSize: 12, color: Colors.white60)),
+            style: TextStyle(fontSize: 12, color: RunningTheme.muted)),
         ]),
       )),
       const Padding(
         padding: EdgeInsets.symmetric(vertical: 12),
-        child: Text('Más recientes primero', style: TextStyle(color: Colors.white60)),
+        child: Text('Más recientes primero', style: TextStyle(color: RunningTheme.muted)),
       ),
     ],
   );
@@ -229,10 +230,11 @@ class _TrainingHistoryScreenState extends State<TrainingHistoryScreen> {
   Widget _metric(String label, String value, String key) => Column(
     crossAxisAlignment: CrossAxisAlignment.start,
     children: [
-      Text(label, style: const TextStyle(fontSize: 11, color: Colors.white60)),
+      Text(label, style: const TextStyle(fontSize: 11, color: RunningTheme.muted)),
       const SizedBox(height: 4),
       FittedBox(fit: BoxFit.scaleDown, child: Text(value, key: ValueKey(key),
-        style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold))),
+        style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold,
+          fontFeatures: RunningTheme.metricNumbers))),
     ],
   );
 
@@ -257,11 +259,27 @@ class _TrainingHistoryScreenState extends State<TrainingHistoryScreen> {
                 tooltip: 'Eliminar carrera',
               ),
           ]),
-          const SizedBox(height: 8),
-          Text('${training.distanceKm.toStringAsFixed(2)} km · ${formatDuration(training.durationSeconds)}',
-            style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w600)),
-          const SizedBox(height: 6),
-          Text('Ritmo promedio: ${formatPace(training)} min/km'),
+
+          FittedBox(
+            fit: BoxFit.scaleDown, alignment: Alignment.centerLeft,
+            child: Text('${training.distanceKm.toStringAsFixed(2)} km',
+              style: const TextStyle(fontSize: 31, fontWeight: FontWeight.w700,
+                fontFeatures: RunningTheme.metricNumbers)),
+          ),
+          const SizedBox(height: 12),
+          Row(children: [
+            Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              const Text('Tiempo activo', style: TextStyle(color: RunningTheme.muted, fontSize: 12)),
+              Text(formatDuration(training.durationSeconds),
+                style: const TextStyle(fontWeight: FontWeight.w600)),
+            ])),
+            const SizedBox(width: 8),
+            Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              const Text('Ritmo promedio', style: TextStyle(color: RunningTheme.muted, fontSize: 12)),
+              Text('${formatPace(training)} min/km',
+                style: const TextStyle(fontWeight: FontWeight.w600)),
+            ])),
+          ]),
           const SizedBox(height: 12),
           Wrap(spacing: 8, runSpacing: 8, children: [
             ElevatedButton.icon(
